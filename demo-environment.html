@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Environment demo — backseat driver (day 14)</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0e13; }
+      #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+      #hud {
+        position: fixed; top: 8px; left: 8px; z-index: 10;
+        font: 12px/1.4 ui-monospace, monospace; color: #e8edf4;
+        background: rgba(10, 14, 22, 0.6); padding: 6px 10px; border-radius: 8px;
+        pointer-events: none; white-space: pre;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div id="hud"></div>
+    <script type="module" src="./src/demo-environment.ts"></script>
+  </body>
+</html>
