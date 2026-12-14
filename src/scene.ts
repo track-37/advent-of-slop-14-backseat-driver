@@ -258,6 +258,10 @@ export function buildScene(canvas: HTMLCanvasElement): SceneHandle {
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(envScene).texture;
   pmrem.dispose();
+  // r187: scene.environmentIntensity overrides per-material envMapIntensity.
+  // The Sky shader is HDR-bright; at the default 1 every diffuse surface
+  // washes to pastel. (Found by the environment module's light-isolation probes.)
+  scene.environmentIntensity = 0.25;
 
   // Sun.
   const sun = new THREE.DirectionalLight(0xfffaf0, 2.4);
