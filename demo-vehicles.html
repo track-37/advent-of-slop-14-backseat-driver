@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Traffic roster — day 14 vehicles demo</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #0e1116;
+        overflow: hidden;
+      }
+      canvas {
+        display: block;
+      }
+      #ui {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        z-index: 2;
+        font: 13px/1.5 system-ui, sans-serif;
+        color: #dfe6ee;
+        user-select: none;
+      }
+      #ui .row {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      #ui button {
+        font: 13px system-ui, sans-serif;
+        padding: 6px 12px;
+        border: 1px solid #3a4150;
+        border-radius: 6px;
+        background: #1a2029;
+        color: #dfe6ee;
+        cursor: pointer;
+      }
+      #ui button.on {
+        background: #2e6f8e;
+        border-color: #2e6f8e;
+      }
+      #stats {
+        background: rgba(14, 17, 22, 0.75);
+        border: 1px solid #2a3140;
+        border-radius: 6px;
+        padding: 6px 10px;
+        white-space: pre;
+      }
+      #hint {
+        margin-top: 6px;
+        color: #8b95a5;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div id="ui">
+      <div class="row">
+        <button id="brake">Brakes: off</button>
+        <button id="cam">View: front 3/4</button>
+      </div>
+      <div id="stats"></div>
+      <div id="hint">drag to orbit · wheel to zoom · ?brake=1 &amp; ?cam=rear in the URL</div>
+    </div>
+    <script type="module" src="./src/demo-vehicles.ts"></script>
+  </body>
+</html>
