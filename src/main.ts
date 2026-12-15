@@ -104,7 +104,7 @@ overlay.innerHTML = `
     <button id="start-btn" type="button">Start the engine 🔊</button>
     <p class="ov-note">
       Needs microphone access. Loudness is measured in your browser and nothing
-      is recorded or sent anywhere.
+      is recorded or sent anywhere. Best with the device turned sideways.
     </p>
   </div>
 `;

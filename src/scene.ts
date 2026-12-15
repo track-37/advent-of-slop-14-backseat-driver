@@ -132,6 +132,13 @@ export function buildScene(canvas: HTMLCanvasElement): SceneHandle {
     resize(w: number, h: number): void {
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
+      // Keep the horizontal field roughly constant so portrait phones still
+      // see between the headrests; clamp the vertical so it never fisheyes.
+      const fovH = THREE.MathUtils.degToRad(94);
+      const fovV = THREE.MathUtils.radToDeg(
+        2 * Math.atan(Math.tan(fovH / 2) / Math.max(0.4, camera.aspect)),
+      );
+      camera.fov = THREE.MathUtils.clamp(fovV, 58, 92);
       camera.updateProjectionMatrix();
     },
   };
