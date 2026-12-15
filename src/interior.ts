@@ -175,6 +175,7 @@ interface CabinMaterials {
   jacketDark: THREE.MeshStandardMaterial;
   skin: THREE.MeshStandardMaterial;
   hair: THREE.MeshStandardMaterial;
+  hairline: THREE.MeshStandardMaterial;
   pants: THREE.MeshStandardMaterial;
   shoe: THREE.MeshStandardMaterial;
 }
@@ -219,9 +220,9 @@ function makeMaterials(): CabinMaterials {
       depthWrite: false,
     }),
     mirrorFace: new THREE.MeshStandardMaterial({
-      color: 0x9aa4ad,
+      color: 0x0a0d10,
       metalness: 1,
-      roughness: 0.09,
+      roughness: 0.05,
     }),
     screen: new THREE.MeshStandardMaterial({
       color: 0x05070c,
@@ -243,6 +244,7 @@ function makeMaterials(): CabinMaterials {
     jacketDark: new THREE.MeshStandardMaterial({ color: 0x633016, roughness: 0.75, metalness: 0, emissive: 0x2c160a, emissiveIntensity: 0.45 }),
     skin: new THREE.MeshStandardMaterial({ color: 0xb98a68, roughness: 0.6, metalness: 0, emissive: 0x2a160c, emissiveIntensity: 0.35 }),
     hair: new THREE.MeshStandardMaterial({ color: 0x241b14, roughness: 0.85, metalness: 0 }),
+    hairline: new THREE.MeshStandardMaterial({ color: 0x4a382a, roughness: 0.8, metalness: 0 }),
     pants: new THREE.MeshStandardMaterial({ color: 0x23252b, roughness: 0.9, metalness: 0 }),
     shoe: new THREE.MeshStandardMaterial({ color: 0x17181c, roughness: 0.6, metalness: 0 }),
   };
@@ -261,7 +263,8 @@ function makeMaterials(): CabinMaterials {
   setEnvI(mats.jacket, 0.3);
   setEnvI(mats.jacketDark, 0.3);
   setEnvI(mats.skin, 0.3);
-  setEnvI(mats.hair, 0.4);
+  setEnvI(mats.hair, 0.55);
+  setEnvI(mats.hairline, 0.4);
   setEnvI(mats.pants, 0.4);
   setEnvI(mats.shoe, 0.4);
   return mats;
@@ -380,28 +383,31 @@ function buildDashboard(mats: CabinMaterials): { group: THREE.Group; spin: THREE
 function buildGlassHouse(mats: CabinMaterials): THREE.Group {
   const g = new THREE.Group();
 
-  // Windshield glass: subtle tinted plane from the dash cowl to the header.
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.46, 0.8), mats.glass);
-  glass.position.set(0, 1.31, -0.19);
-  glass.rotation.x = THREE.MathUtils.degToRad(51);
+  // Windshield glass: subtle tinted plane from the dash cowl up to the header.
+  // The top edge sits high (y 1.72) so the opening gains a few degrees of sky
+  // and road over the dash line.
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.46, 0.908), mats.glass);
+  glass.position.set(0, 1.389, -0.19);
+  glass.rotation.x = THREE.MathUtils.degToRad(43.2);
   g.add(glass);
 
   // Header strip the glass tucks into, headliner fabric.
-  addBox(g, mats.headliner, 1.44, 0.09, 0.08, 0, 1.585, 0.15);
+  addBox(g, mats.headliner, 1.44, 0.1, 0.09, 0, 1.72, 0.13);
 
   // Headliner: single-sided plane facing down (dollhouse-readable from above
-  // in the ext view); stays 0.32 m above EYE, outside the keep-out sphere.
+  // in the ext view), raked back ~2° from a high front edge. Its nearest point
+  // stays ~0.40 m above EYE, well outside the keep-out sphere.
   const roof = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.75), mats.headliner);
-  roof.position.set(0, 1.64, 0.975);
-  roof.rotation.x = Math.PI / 2;
+  roof.position.set(0, 1.7395, 0.972);
+  roof.rotation.x = THREE.MathUtils.degToRad(92);
   roof.receiveShadow = true;
   g.add(roof);
 
   // A-pillars: slanted boxes from the dash corners up to the roof edge.
-  const pillarGeo = new THREE.BoxGeometry(0.085, 0.87, 0.075);
+  const pillarGeo = new THREE.BoxGeometry(0.085, 0.96, 0.075);
   for (const side of [-1, 1]) {
     const bottom = new THREE.Vector3(side * 0.745, 1.03, -0.47);
-    const top = new THREE.Vector3(side * 0.67, 1.6, 0.16);
+    const top = new THREE.Vector3(side * 0.67, 1.72, 0.15);
     const pillar = new THREE.Mesh(pillarGeo, mats.headliner);
     placeBone(pillar, bottom, top);
     pillar.castShadow = true;
@@ -409,14 +415,16 @@ function buildGlassHouse(mats: CabinMaterials): THREE.Group {
     g.add(pillar);
   }
 
-  // Rear-view mirror: stem into the header, dark body, reflective face.
+  // Rear-view mirror: stem into the header, thin dark shell, and a near-black
+  // reflective face (the face is what reads as "mirror"; a bright face or a
+  // bare housing edge reads as a picture frame).
   const mirror = new THREE.Group();
-  mirror.position.set(-0.15, 1.465, 0.185);
+  mirror.position.set(-0.15, 1.56, 0.155);
   mirror.rotation.x = 0.12; // face tilted down toward the driver
-  addBox(mirror, mats.trim, 0.022, 0.07, 0.022, 0, 0.065, 0); // stem (into header)
-  addBox(mirror, mats.trim, 0.26, 0.08, 0.035, 0, 0, 0); // body
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.235, 0.062), mats.mirrorFace);
-  face.position.set(0, 0, 0.0185);
+  addBox(mirror, mats.trim, 0.022, 0.13, 0.022, 0, 0.085, 0); // stem (into header)
+  addBox(mirror, mats.trim, 0.27, 0.095, 0.03, 0, 0, 0); // shell
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.066), mats.mirrorFace);
+  face.position.set(0, 0, 0.0165); // 1.5 mm proud of the shell front
   mirror.add(face);
   g.add(mirror);
 
@@ -485,6 +493,7 @@ interface DriverRig {
   cuffL: THREE.Mesh;
   cuffR: THREE.Mesh;
   neck: THREE.Mesh;
+  collar: THREE.Mesh;
   head: THREE.Group;
 }
 
@@ -553,7 +562,26 @@ function buildDriver(mats: CabinMaterials): DriverRig {
   const nose = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), mats.skin);
   nose.position.set(0, -0.005, -0.102);
   head.add(nose);
+  // Hairline rim: a slightly lighter band at the nape/temple break so the hair
+  // cap is not a featureless ball from behind. Sits proud of the hair sphere
+  // (which bulges backwards) at nape height.
+  const hairline = new THREE.Mesh(new THREE.TorusGeometry(0.104, 0.007, 6, 18), mats.hairline);
+  hairline.rotation.x = Math.PI / 2;
+  hairline.position.set(0, -0.012, 0.022);
+  head.add(hairline);
+  // Ear hints peeking past the hair cap on both sides.
+  for (const side of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), mats.skin);
+    ear.scale.set(0.55, 1, 0.75);
+    ear.position.set(side * 0.104, -0.015, 0.02);
+    head.add(ear);
+  }
   group.add(head);
+
+  // Collar: shirt-fabric ring at the neck base so head and torso don't merge.
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.07, 1, 12, 1, true), mats.jacketDark);
+  collar.castShadow = true;
+  group.add(collar);
 
   // Static legs (hidden by the dash from the back seat; they complete the ext view).
   for (const side of [-1, 1]) {
@@ -588,6 +616,7 @@ function buildDriver(mats: CabinMaterials): DriverRig {
     cuffL,
     cuffR,
     neck,
+    collar,
     head,
   };
 }
@@ -659,6 +688,9 @@ export function buildCabin(): Cabin {
   const neckB = new THREE.Vector3();
   const cuffA = new THREE.Vector3();
   const cuffB = new THREE.Vector3();
+  const neckDir = new THREE.Vector3();
+  const collarA = new THREE.Vector3();
+  const collarB = new THREE.Vector3();
 
   function update(dt: number, s: CabinState): void {
     bindEnvironment();
@@ -730,6 +762,11 @@ export function buildCabin(): Cabin {
     neckA.copy(shoulderMid).y += 0.03;
     neckB.copy(headPos).y -= 0.095;
     placeBone(driver.neck, neckA, neckB);
+    // Collar rides at the neck base, aligned with the neck.
+    neckDir.copy(neckB).sub(neckA).normalize();
+    collarA.copy(neckA);
+    collarB.copy(neckA).addScaledVector(neckDir, 0.055);
+    placeBone(driver.collar, collarA, collarB);
     driver.head.position.copy(headPos);
     // Head yaws opposite the steer with a lag (attention on the road), nods
     // forward when slouched, snaps up on a flinch.
