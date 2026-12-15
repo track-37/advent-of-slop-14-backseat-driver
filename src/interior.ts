@@ -442,7 +442,7 @@ function buildStructure(mats: CabinMaterials): THREE.Group {
 
   // Centre console (below the back-seat sightline; grounds the ext view).
   addBox(g, mats.trim, 0.24, 0.3, 0.85, 0, 0.42, 0.3);
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), mats.chrome);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), mats.trim);
   knob.position.set(0, 0.6, 0.12);
   knob.castShadow = true;
   g.add(knob);
