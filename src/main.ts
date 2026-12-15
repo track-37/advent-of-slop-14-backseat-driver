@@ -1,8 +1,16 @@
-// Entry point: canvas, scene, mic meter, start overlay, frame loop.
+// Entry point: canvas, scene, mic meter, game loop, crash flow.
+// The world scrolls: the car stays at the origin, traffic and environment move.
 
+import * as THREE from 'three';
 import { buildScene } from './scene';
 import { Mic } from './mic';
 import { buildMeter, statusText } from './meter';
+import { buildEnvironment } from './environment';
+import { createVehicles } from './vehicles';
+import { createTraffic } from './traffic';
+import { createDriver } from './driver';
+import { createAudio } from './audio';
+import { buildHud, showCrash } from './ui';
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
@@ -51,6 +59,20 @@ app.append(canvas);
 const scene = buildScene(canvas);
 const mic = new Mic();
 const meter = buildMeter();
+const audio = createAudio();
+const hud = buildHud(() => {
+  audio.toggleMute();
+  return audio.muted;
+});
+
+// --- world ---------------------------------------------------------------------
+
+const worldGroup = new THREE.Group();
+scene.scene.add(worldGroup);
+const environment = buildEnvironment(scene.renderer.capabilities.getMaxAnisotropy());
+scene.scene.add(environment.root);
+const traffic = createTraffic(createVehicles(), worldGroup);
+const driver = createDriver();
 
 // --- sizing: derive from the canvas box, not 100vh (mobile lesson) ------------
 
@@ -85,9 +107,17 @@ overlay.innerHTML = `
 `;
 document.body.append(overlay);
 
+let phase: 'menu' | 'driving' | 'crashed' = 'menu';
+let crashedAt = 0;
+let shake = 0;
+let lastScreech = 0;
+let acked = false;
+let bestMi = Number(localStorage.getItem('backseat-best') ?? '0');
+
 const startBtn = overlay.querySelector<HTMLButtonElement>('#start-btn');
 if (startBtn === null) throw new Error('overlay: missing start button');
 startBtn.addEventListener('click', () => {
+  audio.init();
   void mic.start().then(() => {
     if (mic.status === 'denied' || mic.status === 'unsupported') {
       const note = overlay.querySelector<HTMLElement>('.ov-note');
@@ -95,19 +125,97 @@ startBtn.addEventListener('click', () => {
       return;
     }
     overlay.classList.add('gone');
+    phase = 'driving';
   });
 });
 
 // --- frame loop -------------------------------------------------------------------
 
+const camBase = scene.camera.position.clone();
 let prev = performance.now();
+
 function frame(now: number): void {
   const dt = Math.min(0.05, (now - prev) / 1000);
   prev = now;
-  void dt;
+
   mic.update();
   meter.set(mic);
   meter.setStatus(statusText(mic.status));
+
+  if (phase === 'driving') {
+    const wasYell = mic.yell;
+    driver.update(dt, mic.level, mic.yell, traffic);
+    traffic.update(dt, driver.state.speed);
+    environment.update(dt, driver.state.speed);
+    audio.set(driver.state.speed, driver.state.steer, driver.state.brake);
+    if (mic.yell && !wasYell && !acked) {
+      acked = true;
+      audio.yellAck();
+    }
+    // Tyre screech on hard lateral moves, rate-limited.
+    if (Math.abs(driver.state.steer) > 0.8 && now - lastScreech > 900) {
+      lastScreech = now;
+      audio.screech(Math.min(1, Math.abs(driver.state.steer)));
+    }
+    if (driver.state.crashed) {
+      phase = 'crashed';
+      crashedAt = now;
+      shake = 1;
+      audio.crash();
+    }
+    hud.set(
+      driver.state.speed / 0.44704,
+      driver.state.distance / 1609.34,
+      driver.state.nearMisses,
+      driver.state.saved,
+    );
+  } else if (phase === 'crashed') {
+    // The world keeps creeping to a stop while the dust settles.
+    const slow = Math.max(0, 1 - (now - crashedAt) / 1500);
+    traffic.update(dt, driver.state.speed * slow * 0.3);
+    environment.update(dt, driver.state.speed * slow * 0.3);
+    audio.set(driver.state.speed * slow * 0.3, 0, true);
+    if (now - crashedAt > 1400) {
+      phase = 'menu';
+      const mi = driver.state.distance / 1609.34;
+      const newBest = mi > bestMi;
+      if (newBest) {
+        bestMi = mi;
+        localStorage.setItem('backseat-best', String(mi));
+      }
+      showCrash(
+        {
+          distanceMi: mi,
+          nearMisses: driver.state.nearMisses,
+          saved: driver.state.saved,
+          yells: driver.state.yells,
+          cause: driver.state.crashCause,
+          bestMi: newBest ? null : bestMi,
+          newBest,
+        },
+        () => {
+          traffic.reset();
+          driver.reset();
+          acked = false;
+          phase = 'driving';
+        },
+      );
+    }
+  }
+
+  // Camera: base eye position plus crash shake.
+  shake = Math.max(0, shake - dt * 0.8);
+  if (shake > 0) {
+    const s = shake * shake * 0.12;
+    scene.camera.position.set(
+      camBase.x + (Math.random() - 0.5) * s,
+      camBase.y + (Math.random() - 0.5) * s,
+      camBase.z + (Math.random() - 0.5) * s,
+    );
+  } else if (scene.camera.position.distanceToSquared(camBase) > 1e-6) {
+    scene.camera.position.copy(camBase);
+  }
+
   scene.render();
   requestAnimationFrame(frame);
 }
@@ -120,7 +228,16 @@ declare global {
     backseat?: {
       mic: Mic;
       scene: ReturnType<typeof buildScene>;
+      driver: ReturnType<typeof createDriver>;
+      traffic: ReturnType<typeof createTraffic>;
+      phase: () => 'menu' | 'driving' | 'crashed';
     };
   }
 }
-window.backseat = { mic, scene };
+window.backseat = {
+  mic,
+  scene,
+  driver,
+  traffic,
+  phase: () => phase,
+};

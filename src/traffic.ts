@@ -29,6 +29,9 @@ export interface TrafficCar {
 const SPAWN_Z = -280;
 const DESPAWN_Z = 26;
 const TARGET_CARS = 11;
+/** Cars are pre-seeded across this band so the freeway never starts empty. */
+const SEED_NEAR = -40;
+const SEED_FAR = -260;
 
 export interface Traffic {
   cars: TrafficCar[];
@@ -37,8 +40,8 @@ export interface Traffic {
   update(dt: number, playerSpeed: number): void;
   /** Metres from the player's nose to the rear of the nearest car in a lane. */
   gapAhead(lane: number): number;
-  /** True when no car sits in [z-35, z+18] of this lane (merge is safe). */
-  laneClear(lane: number, z: number): boolean;
+  /** True when no car sits in [z-ahead, z+behind] of this lane (merge is safe). */
+  laneClear(lane: number, z: number, ahead?: number, behind?: number): boolean;
   reset(): void;
 }
 
@@ -56,7 +59,7 @@ export function createTraffic(factory: VehicleFactory, parent: THREE.Group): Tra
   let cruiseSum = 0;
   let cruiseN = 0;
 
-  function spawn(lane: number): void {
+  function spawn(lane: number, z?: number): void {
     const kind = pick(KINDS);
     const paint = pick(PAINTS);
     const rig = factory(kind, paint);
@@ -71,7 +74,7 @@ export function createTraffic(factory: VehicleFactory, parent: THREE.Group): Tra
       laneT: 1,
       laneDur: 1,
       x: LANES[lane] ?? 0,
-      z: SPAWN_Z - Math.random() * 60,
+      z: z ?? SPAWN_Z - Math.random() * 60,
       speed: cruise,
       cruise,
       brake: false,
@@ -82,6 +85,16 @@ export function createTraffic(factory: VehicleFactory, parent: THREE.Group): Tra
     rig.root.position.set(car.x, 0, car.z);
     parent.add(rig.root);
     cars.push(car);
+  }
+
+  /** Fill the strip so the freeway is never empty, including at start. */
+  function seed(): void {
+    for (let i = 0; i < TARGET_CARS; i++) {
+      const lane = i % LANES.length;
+      const t = i / TARGET_CARS;
+      const z = SEED_NEAR + (SEED_FAR - SEED_NEAR) * t + (Math.random() - 0.5) * 14;
+      if (!laneBusy(lane, z)) spawn(lane, z);
+    }
   }
 
   function laneBusy(lane: number, z: number): boolean {
@@ -105,10 +118,11 @@ export function createTraffic(factory: VehicleFactory, parent: THREE.Group): Tra
       return cruiseN === 0 ? 27.5 : cruiseSum / cruiseN;
     },
     update(dt: number, playerSpeed: number): void {
-      // Keep the pack density up.
-      if (cars.length < TARGET_CARS && Math.random() < dt * 1.4) {
+      // Safety net: if the pack thins out (crashes elsewhere, resets), top it up.
+      if (cars.length < TARGET_CARS && Math.random() < dt * 0.8) {
         const lane = Math.floor(Math.random() * LANES.length);
-        if (!laneBusy(lane, SPAWN_Z)) spawn(lane);
+        const z = -260 + Math.random() * 180;
+        if (!laneBusy(lane, z)) spawn(lane, z);
       }
 
       for (let i = cars.length - 1; i >= 0; i--) {
@@ -149,6 +163,10 @@ export function createTraffic(factory: VehicleFactory, parent: THREE.Group): Tra
         if (c.z > DESPAWN_Z) {
           parent.remove(c.rig.root);
           cars.splice(i, 1);
+          // Replace immediately so density never dips: the pack is a fixed
+          // population scrolling past, not a ramp-up.
+          const lane = Math.floor(Math.random() * LANES.length);
+          if (!laneBusy(lane, SPAWN_Z)) spawn(lane);
         }
       }
     },
@@ -165,12 +183,12 @@ export function createTraffic(factory: VehicleFactory, parent: THREE.Group): Tra
       }
       return best;
     },
-    laneClear(lane: number, z: number): boolean {
+    laneClear(lane: number, z: number, ahead = 35, behind = 18): boolean {
       for (const c of cars) {
         const inLane = c.lane === lane || c.laneFrom === lane;
         if (!inLane) continue;
-        // Block if the car sits between 35 m ahead and 18 m behind.
-        if (c.z < z - 35 || c.z > z + 18) continue;
+        // Block if the car sits between `ahead` m ahead and `behind` m behind.
+        if (c.z < z - ahead || c.z > z + behind) continue;
         return false;
       }
       return true;
@@ -180,7 +198,9 @@ export function createTraffic(factory: VehicleFactory, parent: THREE.Group): Tra
       cars.length = 0;
       cruiseSum = 0;
       cruiseN = 0;
+      seed();
     },
   };
+  seed();
   return traffic;
 }

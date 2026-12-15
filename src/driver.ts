@@ -69,6 +69,9 @@ export function createDriver(): Driver {
   let prevYell = false;
   let reactCooldown = 0;
   let brakeHold = 0;
+  let surge = 0;
+  let surgeT = 4;
+  let panicT = 0;
   const seed = Math.random() * 100;
 
   function startChange(to: number, dur: number): void {
@@ -115,6 +118,9 @@ export function createDriver(): Driver {
       prevYell = false;
       reactCooldown = 0;
       brakeHold = 0;
+      surge = 0;
+      surgeT = 4;
+      panicT = 0;
     },
     update(dt: number, micLevel: number, yell: boolean, traffic: Traffic): void {
       t += dt;
@@ -128,22 +134,42 @@ export function createDriver(): Driver {
       if (yell) lastYell = t;
       const yellRecent = t - lastYell < 0.6;
 
-      // --- speed: 10 over the pack, with a reckless wobble when unwatched ----
+      // --- speed: 10 over the pack, with reckless surges when unwatched ------
       const base = traffic.cruise + OVER_TAKE;
       const wild = 1 - state.composure;
       const wobble =
-        wild * 2.0 * Math.sin(t * 0.9 + seed) + wild * 1.4 * Math.sin(t * 2.3 + seed * 2);
+        wild * 1.6 * Math.sin(t * 0.9 + seed) + wild * 1.1 * Math.sin(t * 2.3 + seed * 2);
       let target = base + wobble;
 
+      // Reckless surges: he pulls out to overtake, then the slam decides
+      // whether he brakes (if you yelled in time) or keeps closing (crash).
+      if (state.composure < 0.5) {
+        surgeT -= dt;
+        if (surgeT <= 0) {
+          const ahead0 = nearestAhead(traffic);
+          if (ahead0 === null || ahead0.gap > 30) {
+            surge = 2.5 + Math.random() * 1.5;
+            surgeT = 6 + Math.random() * 6;
+          } else {
+            surgeT = 1.5;
+          }
+        }
+      }
+      if (surge > 0) {
+        surge -= dt;
+        target += 9;
+        if (surge <= 0) panicT = 2.5; // the slam: does he, or doesn't he?
+      }
+
       const ahead = nearestAhead(traffic);
-      const desiredGap = lerp(10, 55, state.composure);
+      const panicGap = lerp(9, 45, state.composure);
       state.brake = false;
       if (ahead !== null) {
-        if (ahead.gap < desiredGap * 0.55) {
-          target = Math.min(target, ahead.car.speed - 2);
+        if (ahead.gap < panicGap * 0.5) {
+          target = Math.min(target, ahead.car.speed - 3);
           state.brake = true;
-        } else if (ahead.gap < desiredGap) {
-          target = Math.min(target, ahead.car.speed);
+        } else if (ahead.gap < panicGap && surge <= 0) {
+          target = Math.min(target, ahead.car.speed + 1);
         }
       }
       if (brakeHold > 0) {
@@ -182,32 +208,48 @@ export function createDriver(): Driver {
                 bestLane = l;
               }
             }
-            if (bestLane >= 0 && bestGap > 25 && traffic.laneClear(bestLane, 0)) {
-              startChange(bestLane, 1.6);
+            // Reckless he cuts in with gaps a sane driver would never take;
+            // calm he waits for a real opening.
+            const reckless = state.composure < 0.5;
+            if (
+              bestLane >= 0 &&
+              bestGap > (reckless ? 12 : 25) &&
+              traffic.laneClear(bestLane, 0, reckless ? 20 : 35, reckless ? 10 : 18)
+            ) {
+              startChange(bestLane, reckless ? 1.2 : 1.6);
             }
           }
         }
       }
 
-      // --- threats: a near-miss he dodges only if you were loud in time ------
+      // --- threats: the slam and the cut, dodged only if you yelled in time ---
       reactCooldown -= dt;
-      if (ahead !== null && ahead.ttc < 1.5 && reactCooldown <= 0) {
-        if (yellRecent || state.composure > 0.55) {
-          const options = [state.lane - 1, state.lane + 1].filter((l) => l >= 0 && l < LANES.length);
-          let dodged = false;
-          for (const l of options) {
-            if (traffic.laneClear(l, 0) && traffic.gapAhead(l) > 20) {
-              startChange(l, 0.9);
-              dodged = true;
-              break;
-            }
+      const canReact = yellRecent || state.composure > 0.55;
+      const react = (): void => {
+        const options = [state.lane - 1, state.lane + 1].filter((l) => l >= 0 && l < LANES.length);
+        for (const l of options) {
+          if (traffic.laneClear(l, 0) && traffic.gapAhead(l) > 20) {
+            startChange(l, 0.9);
+            return;
           }
-          if (!dodged) brakeHold = 0.8;
-          reactCooldown = 1.2;
-          state.saved += 1;
         }
-        // else: he ignores it. That is the game.
+        brakeHold = 0.8;
+      };
+      if (panicT > 0) {
+        panicT -= dt;
+        if (canReact && reactCooldown <= 0) {
+          reactCooldown = 1.2;
+          panicT = 0;
+          state.saved += 1;
+          react();
+        }
       }
+      if (ahead !== null && ahead.ttc < 1.5 && reactCooldown <= 0 && panicT <= 0 && canReact) {
+        reactCooldown = 1.2;
+        state.saved += 1;
+        react();
+      }
+      // Without a reaction the surge keeps closing and the crash is earned.
 
       // --- collisions and near-misses ----------------------------------------
       for (const c of traffic.cars) {
