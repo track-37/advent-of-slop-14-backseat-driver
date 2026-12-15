@@ -19,13 +19,20 @@ a statistic. One crash ends the run, and then he blames you.
   A one-second quiet window calibrates against the room's noise floor, so the
   game plays in a library or a concert hall alike. Nothing is recorded or sent;
   the mic stream never leaves the page.
-- **The driver is a composure model.** Mic level is the throttle (fast attack,
-  slow decay). Composure sets tailgating distance, lane-change frequency, speed
-  wobble and whether a 1.5-second threat gets answered. He surges to overtake
-  and then slams: whether the slam becomes a brake (you yelled in time) or a
-  rear-ending (you didn't) is the whole game.
-- **The world scrolls.** The car stays at the origin; traffic drifts back at the
-  10 mph overtake and scenery wraps on a 600 m strip, so a run never repeats.
+- **The driver is a composure model with a foot that won't lift.** He starts
+  at 55 mph and ramps up forever while silent — that is the whole difficulty
+  curve. A yell slams him back to 55 and cancels whatever merge he was trying
+  (blinker tick and HUD arrow so you hear and see it coming). Composure, the
+  smoothed mic level, still buys following distance and calms the cut-ins, and
+  a 1.5-second collision is still dodged only if you yelled in time.
+- **Traffic is a mix of speeds, not a conveyor belt.** Each car rolls a speed
+  class at spawn — right lane 50–56, middle 62–68, left 72–78, and 18-wheelers
+  46–52 in the right lane only — and keeps it. Cars follow their leader, merge
+  when stuck behind one (turn-signal lenses and all), and drift back to their
+  class lane when it is clear, so the pack is constantly rearranging itself.
+- **The world scrolls.** The car stays at the origin and slides laterally when
+  the driver changes lanes; traffic drifts and scenery wraps on a 600 m strip,
+  so a run never repeats.
 - **Everything is drawn in code.** three.js: procedural sky with a PMREM
   environment for image-based lighting, ACES tone mapping, extruded-profile
   vehicles with clearcoat paint, a fully modelled cabin (seats, headrests, dash,
