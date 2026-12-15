@@ -147,11 +147,11 @@ export function createDriver(): Driver {
         surgeT -= dt;
         if (surgeT <= 0) {
           const ahead0 = nearestAhead(traffic);
-          if (ahead0 === null || ahead0.gap > 30) {
+          if (ahead0 === null || ahead0.gap > 24) {
             surge = 2.5 + Math.random() * 1.5;
-            surgeT = 6 + Math.random() * 6;
+            surgeT = lerp(3.5, 10, state.composure) + Math.random() * 3;
           } else {
-            surgeT = 1.5;
+            surgeT = 1.0;
           }
         }
       }
@@ -162,13 +162,15 @@ export function createDriver(): Driver {
       }
 
       const ahead = nearestAhead(traffic);
-      const panicGap = lerp(9, 45, state.composure);
+      // He runs 10 over the pack; following only overrides when genuinely
+      // close, so the calm cruise is still the calm cruise.
+      const matchGap = lerp(6, 20, state.composure);
       state.brake = false;
       if (ahead !== null) {
-        if (ahead.gap < panicGap * 0.5) {
+        if (ahead.gap < matchGap * 0.5) {
           target = Math.min(target, ahead.car.speed - 3);
           state.brake = true;
-        } else if (ahead.gap < panicGap && surge <= 0) {
+        } else if (ahead.gap < matchGap && surge <= 0) {
           target = Math.min(target, ahead.car.speed + 1);
         }
       }
