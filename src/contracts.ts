@@ -46,6 +46,8 @@ export interface VehicleRig {
   wheels: WheelRig[];
   /** Light the brake lamps (emissive), 0..1 intensity. */
   setBrake(on: boolean): void;
+  /** Turn-signal lenses: dir -1 left, +1 right, 0 none; on/off is the blink phase. */
+  setBlink(dir: -1 | 0 | 1, on: boolean): void;
   /** Bounding size in metres, for traffic spacing and near-miss tests. */
   length: number;
   width: number;

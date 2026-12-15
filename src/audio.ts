@@ -11,6 +11,8 @@ export interface GameAudio {
   horn(): void;
   crash(): void;
   yellAck(): void;
+  /** Turn-signal tick, called at ~1.2 Hz while the driver signals a merge. */
+  blinkerTick(): void;
   muted: boolean;
   toggleMute(): void;
 }
@@ -178,6 +180,20 @@ export function createAudio(): GameAudio {
       g.connect(master);
       osc.start(t);
       osc.stop(t + 0.22);
+    },
+    blinkerTick(): void {
+      if (ctx === null || master === null || api.muted) return;
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.value = 1500;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.05, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(t);
+      osc.stop(t + 0.05);
     },
     toggleMute(): void {
       api.muted = !api.muted;

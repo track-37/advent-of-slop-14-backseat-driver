@@ -1,13 +1,17 @@
-// The driver up front. He drives the way people drive when nobody is watching:
-// fast, weaving, tailgating. The player's yell feeds his composure — fast
-// attack, slow decay — and composure is what stands between a near-miss and a
-// crash. Yell in time and he brakes or swerves; stay quiet and he doesn't.
+// The driver up front. He behaves like every other car on the freeway —
+// follows the leader, merges when stuck, drifts to his lane — except his
+// target speed ramps up and up while nobody is watching, and a yell slams it
+// back to 55 mph and cancels whatever merge he was trying. Composure (the
+// smoothed mic level) still buys following distance and calms the cut-ins,
+// and a yell in time is still the only thing that answers a 1.5-second
+// threat.
 
 import { LANES } from './contracts';
-import type { Traffic, TrafficCar } from './traffic';
+import { leaderGap, roomInLane, type Traffic, type TrafficCar } from './traffic';
 
-const MPS_PER_MPH = 0.44704;
-const OVER_TAKE = 10 * MPS_PER_MPH; // he runs 10 mph over the pack, always
+const MPH = 0.44704;
+const DEFAULT_SPEED = 55 * MPH;
+const RAMP_PER_SEC = 1.5 * MPH; // unbounded: speed climbs until you yell
 const PLAYER_LEN = 4.6;
 const PLAYER_W = 1.85;
 const NOSE = -2.4;
@@ -22,6 +26,8 @@ export interface DriverState {
   steer: number; // -1..1 for the cabin
   brake: boolean;
   composure: number; // 0 reckless .. 1 calm
+  /** -1 left blinker, +1 right, 0 none: his merge intent. */
+  blink: -1 | 0 | 1;
   distance: number; // metres driven
   nearMisses: number;
   saved: number; // threats he dodged because you yelled
@@ -46,12 +52,13 @@ function smooth(t: number): number {
 
 export function createDriver(): Driver {
   const state: DriverState = {
-    speed: 30,
+    speed: DEFAULT_SPEED,
     lane: 1,
     x: 0,
     steer: 0,
     brake: false,
     composure: 0,
+    blink: 0,
     distance: 0,
     nearMisses: 0,
     saved: 0,
@@ -65,13 +72,12 @@ export function createDriver(): Driver {
   let laneT = 1;
   let laneDur = 1;
   let think = 3;
+  let stuckT = 0;
+  let ramp = 0;
   let lastYell = -10;
   let prevYell = false;
   let reactCooldown = 0;
   let brakeHold = 0;
-  let surge = 0;
-  let surgeT = 4;
-  let panicT = 0;
   const seed = Math.random() * 100;
 
   function startChange(to: number, dur: number): void {
@@ -79,30 +85,41 @@ export function createDriver(): Driver {
     state.lane = to;
     laneT = 0;
     laneDur = dur;
+    const dir = Math.sign((LANES[to] ?? 0) - (LANES[laneFrom] ?? 0));
+    state.blink = dir === -1 ? -1 : dir === 1 ? 1 : 0;
   }
 
-  function nearestAhead(traffic: Traffic): { car: TrafficCar; gap: number; ttc: number } | null {
-    let best: { car: TrafficCar; gap: number; ttc: number } | null = null;
-    for (const c of traffic.cars) {
-      if (c.lane !== state.lane) continue;
-      if (c.z > NOSE) continue;
-      const gap = NOSE - (c.z + c.rig.length / 2);
-      const closing = Math.max(0.5, state.speed - c.speed);
-      const ttc = gap / closing;
-      if (best === null || ttc < best.ttc) best = { car: c, gap, ttc };
+  /** A yell cancels the merge in progress: mirror the progress back out. */
+  function cancelMerge(): void {
+    if (laneT >= 1) return;
+    const f = laneFrom;
+    laneFrom = state.lane;
+    state.lane = f;
+    laneT = 1 - laneT;
+    state.blink = 0;
+  }
+
+  function react(traffic: Traffic): void {
+    const options = [state.lane - 1, state.lane + 1].filter((l) => l >= 0 && l < LANES.length);
+    for (const l of options) {
+      if (traffic.laneClear(l, 0) && traffic.gapAhead(l) > 20) {
+        startChange(l, 0.9);
+        return;
+      }
     }
-    return best;
+    brakeHold = 0.8;
   }
 
   const driver: Driver = {
     state,
     reset(): void {
-      state.speed = 30;
+      state.speed = DEFAULT_SPEED;
       state.lane = 1;
       state.x = 0;
       state.steer = 0;
       state.brake = false;
       state.composure = 0;
+      state.blink = 0;
       state.distance = 0;
       state.nearMisses = 0;
       state.saved = 0;
@@ -114,13 +131,12 @@ export function createDriver(): Driver {
       laneT = 1;
       laneDur = 1;
       think = 3;
+      stuckT = 0;
+      ramp = 0;
       lastYell = -10;
       prevYell = false;
       reactCooldown = 0;
       brakeHold = 0;
-      surge = 0;
-      surgeT = 4;
-      panicT = 0;
     },
     update(dt: number, micLevel: number, yell: boolean, traffic: Traffic): void {
       t += dt;
@@ -129,50 +145,38 @@ export function createDriver(): Driver {
       // --- composure: the yell is the throttle, silence is the decay ---------
       const k = micLevel > state.composure ? 2.4 : 0.3;
       state.composure += (micLevel - state.composure) * (1 - Math.exp(-k * dt));
-      if (yell && !prevYell) state.yells += 1;
+      if (yell && !prevYell) {
+        state.yells += 1;
+        // A yell slams the ramp back to 55 and cancels his merge.
+        ramp = 0;
+        cancelMerge();
+      }
       prevYell = yell;
       if (yell) lastYell = t;
       const yellRecent = t - lastYell < 0.6;
 
-      // --- speed: 10 over the pack, with reckless surges when unwatched ------
-      const base = traffic.cruise + OVER_TAKE;
+      // --- speed: 55 mph to start, then climbing while silent until you yell --
+      // Sustained yelling pins the speed at 55; only silence lets it climb.
+      if (!yell) ramp += dt * RAMP_PER_SEC;
       const wild = 1 - state.composure;
-      const wobble =
-        wild * 1.6 * Math.sin(t * 0.9 + seed) + wild * 1.1 * Math.sin(t * 2.3 + seed * 2);
-      let target = base + wobble;
+      const wobble = wild * 1.2 * Math.sin(t * 0.9 + seed) + wild * 0.8 * Math.sin(t * 2.3 + seed * 2);
+      let target = DEFAULT_SPEED + ramp + wobble;
 
-      // Reckless surges: he pulls out to overtake, then the slam decides
-      // whether he brakes (if you yelled in time) or keeps closing (crash).
-      if (state.composure < 0.5) {
-        surgeT -= dt;
-        if (surgeT <= 0) {
-          const ahead0 = nearestAhead(traffic);
-          if (ahead0 === null || ahead0.gap > 24) {
-            surge = 2.5 + Math.random() * 1.5;
-            surgeT = lerp(3.5, 10, state.composure) + Math.random() * 3;
-          } else {
-            surgeT = 1.0;
-          }
-        }
-      }
-      if (surge > 0) {
-        surge -= dt;
-        target += 9;
-        if (surge <= 0) panicT = 2.5; // the slam: does he, or doesn't he?
-      }
-
-      const ahead = nearestAhead(traffic);
-      // He runs 10 over the pack; following only overrides when genuinely
-      // close, so the calm cruise is still the calm cruise.
+      // --- follow the leader, merge when stuck, like everyone else -----------
+      const leader = leaderGap(traffic.cars, state.lane, NOSE);
       const matchGap = lerp(6, 20, state.composure);
       state.brake = false;
-      if (ahead !== null) {
-        if (ahead.gap < matchGap * 0.5) {
-          target = Math.min(target, ahead.car.speed - 3);
+      if (leader !== null) {
+        if (leader.gap < matchGap * 0.5) {
+          target = Math.min(target, leader.car.speed - 3);
           state.brake = true;
-        } else if (ahead.gap < matchGap && surge <= 0) {
-          target = Math.min(target, ahead.car.speed + 1);
+        } else if (leader.gap < matchGap) {
+          target = Math.min(target, leader.car.speed + 1);
         }
+        if (leader.gap < 18 && state.speed < leader.car.speed - 2) stuckT += dt;
+        else stuckT = Math.max(0, stuckT - dt * 2);
+      } else {
+        stuckT = Math.max(0, stuckT - dt * 2);
       }
       if (brakeHold > 0) {
         brakeHold -= dt;
@@ -180,11 +184,11 @@ export function createDriver(): Driver {
         state.brake = true;
       }
 
+      // Integrate toward the target: gentle accel, hard brake.
       const accel = state.brake ? -7 : 3.2;
-      state.speed += Math.sign(target - state.speed) *
-        Math.min(Math.abs(target - state.speed), Math.abs(accel) * dt);
+      state.speed +=
+        Math.sign(target - state.speed) * Math.min(Math.abs(target - state.speed), Math.abs(accel) * dt);
 
-      // --- lane changes: constant when reckless, rare and deliberate when calm
       if (laneT < 1) {
         laneT = Math.min(1, laneT + dt / laneDur);
         const from = LANES[laneFrom] ?? 0;
@@ -193,65 +197,66 @@ export function createDriver(): Driver {
         state.x = lerp(from, to, smooth(laneT));
         const lateral = (state.x - px) / Math.max(dt, 1e-4);
         state.steer = Math.max(-1, Math.min(1, lateral / 3));
+        if (laneT >= 1) state.blink = 0;
       } else {
         state.steer = wild * 0.12 * Math.sin(t * 1.7 + seed);
-        think -= dt;
-        if (think <= 0) {
-          think = lerp(2.5, 9, state.composure) + Math.random() * 3;
-          const wantsChange = state.composure < 0.5 ? Math.random() < wild : Math.random() < 0.08;
-          if (wantsChange) {
-            const options = [state.lane - 1, state.lane + 1].filter((l) => l >= 0 && l < LANES.length);
-            let bestLane = -1;
-            let bestGap = -1;
-            for (const l of options) {
-              const g = traffic.gapAhead(l);
-              if (g > bestGap) {
-                bestGap = g;
-                bestLane = l;
-              }
+        // Merging when stuck, exactly like traffic.
+        if (stuckT > 1.5) {
+          stuckT = 0;
+          const options = [state.lane - 1, state.lane + 1].filter((l) => l >= 0 && l < LANES.length);
+          let best = -1;
+          let bestRoom = 22;
+          for (const l of options) {
+            if (!traffic.laneClear(l, 0)) continue;
+            const room = roomInLane(traffic.cars, l, NOSE);
+            if (room > bestRoom) {
+              bestRoom = room;
+              best = l;
             }
-            // Reckless he cuts in with gaps a sane driver would never take;
-            // calm he waits for a real opening.
-            const reckless = state.composure < 0.5;
-            if (
-              bestLane >= 0 &&
-              bestGap > (reckless ? 12 : 25) &&
-              traffic.laneClear(bestLane, 0, reckless ? 20 : 35, reckless ? 10 : 18)
-            ) {
-              startChange(bestLane, reckless ? 1.2 : 1.6);
+          }
+          if (best >= 0) startChange(best, 1.4);
+        } else {
+          // Reckless cut-ins when unwatched; calm waits for real openings.
+          think -= dt;
+          if (think <= 0) {
+            think = lerp(2.5, 9, state.composure) + Math.random() * 3;
+            const wantsChange = state.composure < 0.5 ? Math.random() < wild : Math.random() < 0.08;
+            if (wantsChange) {
+              const options = [state.lane - 1, state.lane + 1].filter((l) => l >= 0 && l < LANES.length);
+              let bestLane = -1;
+              let bestGap = -1;
+              for (const l of options) {
+                const g = traffic.gapAhead(l);
+                if (g > bestGap) {
+                  bestGap = g;
+                  bestLane = l;
+                }
+              }
+              const reckless = state.composure < 0.5;
+              if (
+                bestLane >= 0 &&
+                bestGap > (reckless ? 12 : 25) &&
+                traffic.laneClear(bestLane, 0, reckless ? 20 : 35, reckless ? 10 : 18)
+              ) {
+                startChange(bestLane, reckless ? 1.2 : 1.6);
+              }
             }
           }
         }
       }
 
-      // --- threats: the slam and the cut, dodged only if you yelled in time ---
+      // --- threats: a 1.5 s collision is dodged only if you yelled in time ---
       reactCooldown -= dt;
       const canReact = yellRecent || state.composure > 0.55;
-      const react = (): void => {
-        const options = [state.lane - 1, state.lane + 1].filter((l) => l >= 0 && l < LANES.length);
-        for (const l of options) {
-          if (traffic.laneClear(l, 0) && traffic.gapAhead(l) > 20) {
-            startChange(l, 0.9);
-            return;
-          }
-        }
-        brakeHold = 0.8;
-      };
-      if (panicT > 0) {
-        panicT -= dt;
-        if (canReact && reactCooldown <= 0) {
+      if (leader !== null) {
+        const closing = Math.max(0.5, state.speed - leader.car.speed);
+        const ttc = leader.gap / closing;
+        if (ttc < 1.5 && reactCooldown <= 0 && canReact) {
           reactCooldown = 1.2;
-          panicT = 0;
           state.saved += 1;
-          react();
+          react(traffic);
         }
       }
-      if (ahead !== null && ahead.ttc < 1.5 && reactCooldown <= 0 && panicT <= 0 && canReact) {
-        reactCooldown = 1.2;
-        state.saved += 1;
-        react();
-      }
-      // Without a reaction the surge keeps closing and the crash is earned.
 
       // --- collisions and near-misses ----------------------------------------
       for (const c of traffic.cars) {
@@ -275,3 +280,7 @@ export function createDriver(): Driver {
   };
   return driver;
 }
+
+// TrafficCar is re-exported for consumers that want the type without
+// importing the whole traffic module.
+export type { TrafficCar };

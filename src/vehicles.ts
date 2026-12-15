@@ -497,6 +497,19 @@ function makeLampMats(): LampMats {
   return { head, tail };
 }
 
+// Per-side turn-signal lenses, one material pair per rig so a rig can blink
+// one side without lighting the other.
+function makeBlinkMats(): { left: THREE.MeshStandardMaterial; right: THREE.MeshStandardMaterial } {
+  const make = (): THREE.MeshStandardMaterial =>
+    new THREE.MeshStandardMaterial({
+      color: 0x8a5a10,
+      emissive: 0xffa21f,
+      emissiveIntensity: 0,
+      roughness: 0.3,
+    });
+  return { left: make(), right: make() };
+}
+
 // --- per-kind geometry cache --------------------------------------------------
 
 interface KindGeo {
@@ -938,6 +951,17 @@ function assembleCar(kind: VehicleKind, paint: number): VehicleRig {
     for (const s of [-1, 1]) root.add(box(lamps.tail, 0.11, 0.6, 0.06, s * 0.8, 1.1, 2.47));
   }
 
+  // Turn-signal lenses at the four corners (front pair + rear pair per side).
+  const blink = makeBlinkMats();
+  const fz = -(geo.length / 2 - 0.12);
+  const rz = geo.length / 2 - 0.08;
+  const bx = geo.width / 2 - 0.1;
+  for (const s of [-1, 1] as const) {
+    const mat = s === -1 ? blink.left : blink.right;
+    root.add(box(mat, 0.13, 0.08, 0.05, s * bx, 0.72, fz));
+    root.add(box(mat, 0.13, 0.08, 0.05, s * bx, 0.78, rz));
+  }
+
   // B-pillars in body colour, standing a touch proud of the glass band so the
   // side windows read as windows and not one dark slab.
   if (isSedan) {
@@ -963,6 +987,11 @@ function assembleCar(kind: VehicleKind, paint: number): VehicleRig {
     wheels,
     setBrake(on: boolean): void {
       lamps.tail.emissiveIntensity = on ? 2.6 : 0.22;
+    },
+    setBlink(dir: -1 | 0 | 1, on: boolean): void {
+      const lit = on ? 2.2 : 0;
+      blink.left.emissiveIntensity = dir === -1 ? lit : 0;
+      blink.right.emissiveIntensity = dir === 1 ? lit : 0;
     },
     length: geo.length,
     width: geo.width,
@@ -1051,6 +1080,14 @@ function buildTruck(paint: number): VehicleRig {
     root.add(box(lamps.tail, 0.3, 0.1, 0.04, s * 1.02, 0.92, 9.86));
   }
 
+  // Turn-signal lenses: cab front corners and trailer rear corners.
+  const blink = makeBlinkMats();
+  for (const s of [-1, 1] as const) {
+    const mat = s === -1 ? blink.left : blink.right;
+    root.add(box(mat, 0.16, 0.1, 0.05, s * 1.08, 1.0, -6.98));
+    root.add(box(mat, 0.16, 0.1, 0.05, s * 1.1, 0.74, 9.9));
+  }
+
   // Shared extras (chassis, grille, stacks, trailer, details).
   for (const e of geo.extras) {
     root.add(e.clone());
@@ -1063,6 +1100,11 @@ function buildTruck(paint: number): VehicleRig {
     wheels,
     setBrake(on: boolean): void {
       lamps.tail.emissiveIntensity = on ? 2.6 : 0.22;
+    },
+    setBlink(dir: -1 | 0 | 1, on: boolean): void {
+      const lit = on ? 2.2 : 0;
+      blink.left.emissiveIntensity = dir === -1 ? lit : 0;
+      blink.right.emissiveIntensity = dir === 1 ? lit : 0;
     },
     length: geo.length,
     width: geo.width,

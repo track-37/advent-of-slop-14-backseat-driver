@@ -3,6 +3,8 @@
 
 export interface Hud {
   set(speedMph: number, distanceMi: number, nearMisses: number, saved: number): void;
+  /** Blinking turn-signal arrow for the driver's merge intent. */
+  setBlink(dir: -1 | 0 | 1): void;
 }
 
 const CSS = `
@@ -22,6 +24,15 @@ const CSS = `
 #hud .hud-speed small { font-size: 12px; font-weight: 600; opacity: 0.7; }
 #hud .hud-row { opacity: 0.85; }
 #hud .hud-row b { color: #ffd166; }
+#hud .hud-blink {
+  display: none;
+  align-self: center;
+  font-size: 22px;
+  font-weight: 800;
+  color: #ffa21f;
+}
+#hud .hud-blink.on { display: block; animation: hudblink 0.8s steps(2, jump-none) infinite; }
+@keyframes hudblink { 50% { opacity: 0.15; } }
 #hud-mute {
   pointer-events: auto; align-self: center;
   width: 38px; height: 38px; border-radius: 50%;
@@ -80,6 +91,7 @@ export function buildHud(onToggleMute: () => boolean): Hud {
       <div class="hud-row" data-dist>0.00 mi driven</div>
       <div class="hud-row"><b data-nm>0</b> near-misses · <b data-saved>0</b> saves</div>
     </div>
+    <div class="hud-card hud-blink" data-blink>←</div>
     <button id="hud-mute" type="button" title="mute">🔊</button>
   `;
   document.body.append(root);
@@ -87,8 +99,16 @@ export function buildHud(onToggleMute: () => boolean): Hud {
   const distEl = root.querySelector<HTMLElement>('[data-dist]');
   const nmEl = root.querySelector<HTMLElement>('[data-nm]');
   const savedEl = root.querySelector<HTMLElement>('[data-saved]');
+  const blinkEl = root.querySelector<HTMLElement>('[data-blink]');
   const muteEl = root.querySelector<HTMLButtonElement>('#hud-mute');
-  if (speedEl === null || distEl === null || nmEl === null || savedEl === null || muteEl === null) {
+  if (
+    speedEl === null ||
+    distEl === null ||
+    nmEl === null ||
+    savedEl === null ||
+    blinkEl === null ||
+    muteEl === null
+  ) {
     throw new Error('hud: missing elements');
   }
   muteEl.addEventListener('click', () => {
@@ -101,6 +121,14 @@ export function buildHud(onToggleMute: () => boolean): Hud {
       distEl.textContent = `${distanceMi.toFixed(2)} mi driven`;
       nmEl.textContent = String(nearMisses);
       savedEl.textContent = String(saved);
+    },
+    setBlink(dir) {
+      if (dir === 0) {
+        blinkEl.classList.remove('on');
+        return;
+      }
+      blinkEl.textContent = dir === -1 ? '←' : '→';
+      blinkEl.classList.add('on');
     },
   };
 }

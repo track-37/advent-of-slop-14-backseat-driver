@@ -115,6 +115,7 @@ let crashedAt = 0;
 let shake = 0;
 let lean = 0;
 let lastScreech = 0;
+let lastBlinkTick = 0;
 let acked = false;
 let bestMi = Number(localStorage.getItem('backseat-best') ?? '0');
 
@@ -246,6 +247,17 @@ function frame(now: number): void {
         },
       );
     }
+  }
+
+  // Render the simulated lane. Collisions already use driver.state.x; without
+  // moving the car (and the camera inside it) the view and the sim disagree,
+  // and traffic drives straight through the car you can see in front of you.
+  scene.carGroup.position.x = driver.state.x;
+  const blink = phase === 'driving' ? driver.state.blink : 0;
+  hud.setBlink(blink);
+  if (blink !== 0 && now - lastBlinkTick > 800) {
+    lastBlinkTick = now;
+    audio.blinkerTick();
   }
 
   // Camera: crash shake, idle sway with speed vibration, lean-in on a yell.
