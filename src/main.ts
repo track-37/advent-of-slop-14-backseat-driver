@@ -167,118 +167,124 @@ function frame(now: number): void {
   const dt = Math.min(0.05, (now - prev) / 1000);
   prev = now;
 
-  mic.update();
-  meter.set(mic);
-  meter.setStatus(statusText(mic.status));
+  // A thrown frame must never kill the rAF loop: surface it and keep driving.
+  try {
+    mic.update();
+    meter.set(mic);
+    meter.setStatus(statusText(mic.status));
 
-  if (phase === 'driving') {
-    const wasYell = mic.yell;
-    driver.update(dt, mic.level, mic.yell, traffic);
-    traffic.update(dt, driver.state.speed);
-    environment.update(dt, driver.state.speed);
-    cabin.update(dt, {
-      steer: driver.state.steer,
-      speed: driver.state.speed,
-      composure: driver.state.composure,
-      yell: mic.level,
-      brake: driver.state.brake,
-    });
-    audio.set(driver.state.speed, driver.state.steer, driver.state.brake);
-    if (mic.yell && !wasYell) {
-      lean = 1;
-      if (!acked) {
-        acked = true;
-        audio.yellAck();
+    if (phase === 'driving') {
+      const wasYell = mic.yell;
+      driver.update(dt, mic.level, mic.yell, traffic);
+      traffic.update(dt, driver.state.speed);
+      environment.update(dt, driver.state.speed);
+      cabin.update(dt, {
+        steer: driver.state.steer,
+        speed: driver.state.speed,
+        composure: driver.state.composure,
+        yell: mic.level,
+        brake: driver.state.brake,
+      });
+      audio.set(driver.state.speed, driver.state.steer, driver.state.brake);
+      if (mic.yell && !wasYell) {
+        lean = 1;
+        if (!acked) {
+          acked = true;
+          audio.yellAck();
+        }
       }
-    }
-    // Tyre screech on hard lateral moves, rate-limited.
-    if (Math.abs(driver.state.steer) > 0.8 && now - lastScreech > 900) {
-      lastScreech = now;
-      audio.screech(Math.min(1, Math.abs(driver.state.steer)));
-    }
-    if (driver.state.crashed) {
-      phase = 'crashed';
-      crashedAt = now;
-      shake = 1;
-      audio.crash();
-    }
-    hud.set(
-      driver.state.speed / 0.44704,
-      driver.state.distance / 1609.34,
-      driver.state.nearMisses,
-      driver.state.saved,
-    );
-  } else if (phase === 'crashed') {
-    // The world keeps creeping to a stop while the dust settles.
-    const slow = Math.max(0, 1 - (now - crashedAt) / 1500);
-    traffic.update(dt, driver.state.speed * slow * 0.3);
-    environment.update(dt, driver.state.speed * slow * 0.3);
-    cabin.update(dt, {
-      steer: 0,
-      speed: driver.state.speed * slow * 0.3,
-      composure: 0,
-      yell: 0,
-      brake: true,
-    });
-    audio.set(driver.state.speed * slow * 0.3, 0, true);
-    if (now - crashedAt > 1400) {
-      phase = 'menu';
-      const mi = driver.state.distance / 1609.34;
-      const newBest = mi > bestMi;
-      if (newBest) {
-        bestMi = mi;
-        localStorage.setItem('backseat-best', String(mi));
+      // Tyre screech on hard lateral moves, rate-limited.
+      if (Math.abs(driver.state.steer) > 0.8 && now - lastScreech > 900) {
+        lastScreech = now;
+        audio.screech(Math.min(1, Math.abs(driver.state.steer)));
       }
-      showCrash(
-        {
-          distanceMi: mi,
-          nearMisses: driver.state.nearMisses,
-          saved: driver.state.saved,
-          yells: driver.state.yells,
-          cause: driver.state.crashCause,
-          bestMi: newBest ? null : bestMi,
-          newBest,
-        },
-        () => {
-          traffic.reset();
-          driver.reset();
-          acked = false;
-          phase = 'driving';
-        },
+      if (driver.state.crashed) {
+        phase = 'crashed';
+        crashedAt = now;
+        shake = 1;
+        audio.crash();
+      }
+      hud.set(
+        driver.state.speed / 0.44704,
+        driver.state.distance / 1609.34,
+        driver.state.nearMisses,
+        driver.state.saved,
       );
+    } else if (phase === 'crashed') {
+      // The world keeps creeping to a stop while the dust settles.
+      const slow = Math.max(0, 1 - (now - crashedAt) / 1500);
+      traffic.update(dt, driver.state.speed * slow * 0.3);
+      environment.update(dt, driver.state.speed * slow * 0.3);
+      cabin.update(dt, {
+        steer: 0,
+        speed: driver.state.speed * slow * 0.3,
+        composure: 0,
+        yell: 0,
+        brake: true,
+      });
+      audio.set(driver.state.speed * slow * 0.3, 0, true);
+      if (now - crashedAt > 1400) {
+        phase = 'menu';
+        const mi = driver.state.distance / 1609.34;
+        const newBest = mi > bestMi;
+        if (newBest) {
+          bestMi = mi;
+          localStorage.setItem('backseat-best', String(mi));
+        }
+        showCrash(
+          {
+            distanceMi: mi,
+            nearMisses: driver.state.nearMisses,
+            saved: driver.state.saved,
+            yells: driver.state.yells,
+            cause: driver.state.crashCause,
+            bestMi: newBest ? null : bestMi,
+            newBest,
+          },
+          () => {
+            traffic.reset();
+            driver.reset();
+            acked = false;
+            phase = 'driving';
+          },
+        );
+      }
     }
-  }
 
-  // Render the simulated lane. Collisions already use driver.state.x; without
-  // moving the car (and the camera inside it) the view and the sim disagree,
-  // and traffic drives straight through the car you can see in front of you.
-  scene.carGroup.position.x = driver.state.x;
-  const blink = phase === 'driving' ? driver.state.blink : 0;
-  hud.setBlink(blink);
-  if (blink !== 0 && now - lastBlinkTick > 800) {
-    lastBlinkTick = now;
-    audio.blinkerTick();
-  }
+    // Render the simulated lane. Collisions already use driver.state.x; without
+    // moving the car (and the camera inside it) the view and the sim disagree,
+    // and traffic drives straight through the car you can see in front of you.
+    scene.carGroup.position.x = driver.state.x;
+    const blink = phase === 'driving' ? driver.state.blink : 0;
+    hud.setBlink(blink);
+    if (blink !== 0 && now - lastBlinkTick > 800) {
+      lastBlinkTick = now;
+      audio.blinkerTick();
+    }
 
-  // Camera: crash shake, idle sway with speed vibration, lean-in on a yell.
-  shake = Math.max(0, shake - dt * 0.8);
-  lean *= Math.exp(-dt * 3);
-  const st = now / 1000;
-  const vib = phase === 'driving' ? Math.min(1, driver.state.speed / 35) : 0;
-  const sx = Math.sin(st * 1.7) * 0.004 + Math.sin(st * 9.3) * 0.0016 * vib;
-  const sy = Math.sin(st * 2.3) * 0.003 + Math.sin(st * 11.7) * 0.0013 * vib;
-  if (shake > 0) {
-    const s = shake * shake * 0.12;
-    scene.camera.position.set(
-      camBase.x + (Math.random() - 0.5) * s,
-      camBase.y + (Math.random() - 0.5) * s,
-      camBase.z + (Math.random() - 0.5) * s,
-    );
-  } else {
-    scene.camera.position.set(camBase.x + sx, camBase.y + sy, camBase.z - lean * 0.05);
-  }
+    // Camera: crash shake, idle sway with speed vibration, lean-in on a yell.
+    shake = Math.max(0, shake - dt * 0.8);
+    lean *= Math.exp(-dt * 3);
+    const st = now / 1000;
+    const vib = phase === 'driving' ? Math.min(1, driver.state.speed / 35) : 0;
+    const sx = Math.sin(st * 1.7) * 0.004 + Math.sin(st * 9.3) * 0.0016 * vib;
+    const sy = Math.sin(st * 2.3) * 0.003 + Math.sin(st * 11.7) * 0.0013 * vib;
+    if (shake > 0) {
+      const s = shake * shake * 0.12;
+      scene.camera.position.set(
+        camBase.x + (Math.random() - 0.5) * s,
+        camBase.y + (Math.random() - 0.5) * s,
+        camBase.z + (Math.random() - 0.5) * s,
+      );
+    } else {
+      scene.camera.position.set(camBase.x + sx, camBase.y + sy, camBase.z - lean * 0.05);
+    }
 
-  scene.render();
+    scene.render();
+  } catch (err) {
+    window.lastFrameError = err instanceof Error ? (err.stack ?? err.message) : String(err);
+    console.error(err);
+  }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -287,6 +293,8 @@ requestAnimationFrame(frame);
 
 declare global {
   interface Window {
+    /** Set when a frame throws; the loop survives and surfaces the stack. */
+    lastFrameError?: string;
     backseat?: {
       mic: Mic;
       scene: ReturnType<typeof buildScene>;

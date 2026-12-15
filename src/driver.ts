@@ -38,6 +38,10 @@ export interface DriverState {
 
 export interface Driver {
   state: DriverState;
+  /** Ring buffer of behavioural events, for headless diagnosis. */
+  events: string[];
+  /** Closure internals, for headless diagnosis. */
+  debug(): { laneT: number; laneFrom: number; laneDur: number; stuckT: number; ramp: number; t: number };
   reset(): void;
   update(dt: number, micLevel: number, yell: boolean, traffic: Traffic): void;
 }
@@ -76,6 +80,7 @@ export function createDriver(): Driver {
   let ramp = 0;
   let lastYell = -10;
   let prevYell = false;
+  let yellMs = 0;
   let reactCooldown = 0;
   let brakeHold = 0;
   const seed = Math.random() * 100;
@@ -85,6 +90,7 @@ export function createDriver(): Driver {
     state.lane = to;
     laneT = 0;
     laneDur = dur;
+    log(`start ${laneFrom}->${to} dur${dur}`);
     const dir = Math.sign((LANES[to] ?? 0) - (LANES[laneFrom] ?? 0));
     state.blink = dir === -1 ? -1 : dir === 1 ? 1 : 0;
   }
@@ -92,6 +98,7 @@ export function createDriver(): Driver {
   /** A yell cancels the merge in progress: mirror the progress back out. */
   function cancelMerge(): void {
     if (laneT >= 1) return;
+    log('cancelMerge');
     const f = laneFrom;
     laneFrom = state.lane;
     state.lane = f;
@@ -103,15 +110,26 @@ export function createDriver(): Driver {
     const options = [state.lane - 1, state.lane + 1].filter((l) => l >= 0 && l < LANES.length);
     for (const l of options) {
       if (traffic.laneClear(l, 0) && traffic.gapAhead(l) > 20) {
+        log(`react swerve ->${l}`);
         startChange(l, 0.9);
         return;
       }
     }
+    log('react brake');
     brakeHold = 0.8;
+  }
+
+  function log(ev: string): void {
+    driver.events.push(`${t.toFixed(1)} ${ev}`);
+    if (driver.events.length > 240) driver.events.shift();
   }
 
   const driver: Driver = {
     state,
+    events: [],
+    debug(): { laneT: number; laneFrom: number; laneDur: number; stuckT: number; ramp: number; t: number } {
+      return { laneT, laneFrom, laneDur, stuckT, ramp, t };
+    },
     reset(): void {
       state.speed = DEFAULT_SPEED;
       state.lane = 1;
@@ -135,6 +153,7 @@ export function createDriver(): Driver {
       ramp = 0;
       lastYell = -10;
       prevYell = false;
+      yellMs = 0;
       reactCooldown = 0;
       brakeHold = 0;
     },
@@ -145,14 +164,21 @@ export function createDriver(): Driver {
       // --- composure: the yell is the throttle, silence is the decay ---------
       const k = micLevel > state.composure ? 2.4 : 0.3;
       state.composure += (micLevel - state.composure) * (1 - Math.exp(-k * dt));
-      if (yell && !prevYell) {
+      // A yell must be sustained ~120 ms to count. The blinker tick and single
+      // noise spikes are blips: if they reset the ramp and cancelled merges,
+      // the game would cancel its own merge through the speakers into the mic.
+      if (yell) yellMs += dt * 1000;
+      else yellMs = 0;
+      const confirmed = yellMs >= 120;
+      if (confirmed && !prevYell) {
         state.yells += 1;
         // A yell slams the ramp back to 55 and cancels his merge.
+        log('yell-edge rampReset');
         ramp = 0;
         cancelMerge();
       }
-      prevYell = yell;
-      if (yell) lastYell = t;
+      prevYell = confirmed;
+      if (confirmed) lastYell = t;
       const yellRecent = t - lastYell < 0.6;
 
       // --- speed: 55 mph to start, then climbing while silent until you yell --
@@ -214,7 +240,10 @@ export function createDriver(): Driver {
               best = l;
             }
           }
-          if (best >= 0) startChange(best, 1.4);
+          if (best >= 0) {
+            log(`merge->${best}`);
+            startChange(best, 1.4);
+          }
         } else {
           // Reckless cut-ins when unwatched; calm waits for real openings.
           think -= dt;
@@ -238,6 +267,7 @@ export function createDriver(): Driver {
                 bestGap > (reckless ? 12 : 25) &&
                 traffic.laneClear(bestLane, 0, reckless ? 20 : 35, reckless ? 10 : 18)
               ) {
+                log(`cutin->${bestLane}`);
                 startChange(bestLane, reckless ? 1.2 : 1.6);
               }
             }
