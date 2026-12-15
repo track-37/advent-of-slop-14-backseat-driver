@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { buildScene } from './scene';
+import { buildCabin } from './interior';
 import { Mic } from './mic';
 import { buildMeter, statusText } from './meter';
 import { buildEnvironment } from './environment';
@@ -57,6 +58,8 @@ document.head.append(style);
 app.append(canvas);
 
 const scene = buildScene(canvas);
+const cabin = buildCabin();
+scene.carGroup.add(cabin.root);
 const mic = new Mic();
 const meter = buildMeter();
 const audio = createAudio();
@@ -110,6 +113,7 @@ document.body.append(overlay);
 let phase: 'menu' | 'driving' | 'crashed' = 'menu';
 let crashedAt = 0;
 let shake = 0;
+let lean = 0;
 let lastScreech = 0;
 let acked = false;
 let bestMi = Number(localStorage.getItem('backseat-best') ?? '0');
@@ -147,10 +151,20 @@ function frame(now: number): void {
     driver.update(dt, mic.level, mic.yell, traffic);
     traffic.update(dt, driver.state.speed);
     environment.update(dt, driver.state.speed);
+    cabin.update(dt, {
+      steer: driver.state.steer,
+      speed: driver.state.speed,
+      composure: driver.state.composure,
+      yell: mic.level,
+      brake: driver.state.brake,
+    });
     audio.set(driver.state.speed, driver.state.steer, driver.state.brake);
-    if (mic.yell && !wasYell && !acked) {
-      acked = true;
-      audio.yellAck();
+    if (mic.yell && !wasYell) {
+      lean = 1;
+      if (!acked) {
+        acked = true;
+        audio.yellAck();
+      }
     }
     // Tyre screech on hard lateral moves, rate-limited.
     if (Math.abs(driver.state.steer) > 0.8 && now - lastScreech > 900) {
@@ -174,6 +188,13 @@ function frame(now: number): void {
     const slow = Math.max(0, 1 - (now - crashedAt) / 1500);
     traffic.update(dt, driver.state.speed * slow * 0.3);
     environment.update(dt, driver.state.speed * slow * 0.3);
+    cabin.update(dt, {
+      steer: 0,
+      speed: driver.state.speed * slow * 0.3,
+      composure: 0,
+      yell: 0,
+      brake: true,
+    });
     audio.set(driver.state.speed * slow * 0.3, 0, true);
     if (now - crashedAt > 1400) {
       phase = 'menu';
@@ -203,8 +224,13 @@ function frame(now: number): void {
     }
   }
 
-  // Camera: base eye position plus crash shake.
+  // Camera: crash shake, idle sway with speed vibration, lean-in on a yell.
   shake = Math.max(0, shake - dt * 0.8);
+  lean *= Math.exp(-dt * 3);
+  const st = now / 1000;
+  const vib = phase === 'driving' ? Math.min(1, driver.state.speed / 35) : 0;
+  const sx = Math.sin(st * 1.7) * 0.004 + Math.sin(st * 9.3) * 0.0016 * vib;
+  const sy = Math.sin(st * 2.3) * 0.003 + Math.sin(st * 11.7) * 0.0013 * vib;
   if (shake > 0) {
     const s = shake * shake * 0.12;
     scene.camera.position.set(
@@ -212,8 +238,8 @@ function frame(now: number): void {
       camBase.y + (Math.random() - 0.5) * s,
       camBase.z + (Math.random() - 0.5) * s,
     );
-  } else if (scene.camera.position.distanceToSquared(camBase) > 1e-6) {
-    scene.camera.position.copy(camBase);
+  } else {
+    scene.camera.position.set(camBase.x + sx, camBase.y + sy, camBase.z - lean * 0.05);
   }
 
   scene.render();
