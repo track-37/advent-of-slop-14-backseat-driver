@@ -118,20 +118,44 @@ let lastScreech = 0;
 let acked = false;
 let bestMi = Number(localStorage.getItem('backseat-best') ?? '0');
 
-const startBtn = overlay.querySelector<HTMLButtonElement>('#start-btn');
-if (startBtn === null) throw new Error('overlay: missing start button');
-startBtn.addEventListener('click', () => {
+const startBtnEl = overlay.querySelector<HTMLButtonElement>('#start-btn');
+if (startBtnEl === null) throw new Error('overlay: missing start button');
+// TS7 does not carry narrowing of a const into closures; alias it.
+const startBtn: HTMLButtonElement = startBtnEl;
+
+function micFailureMessage(): string {
+  switch (mic.lastError) {
+    case 'NotAllowedError':
+      return 'The browser is blocking the mic for this site. Click the mic or lock icon in the address bar, set microphone to Allow, then press Try again — no reload needed.';
+    case 'NotFoundError':
+    case 'DevicesNotFoundError':
+      return 'No microphone was found on this device.';
+    case 'NotReadableError':
+    case 'TrackStartError':
+      return 'The microphone is being used by another app. Close it, then press Try again.';
+    case 'SecurityError':
+      return 'The browser only allows the microphone on secure (https) pages.';
+    default:
+      return mic.lastError === null
+        ? 'The mic did not start.'
+        : `The mic did not start (${mic.lastError}).`;
+  }
+}
+
+function tryStart(): void {
   audio.init();
   void mic.start().then(() => {
     if (mic.status === 'denied' || mic.status === 'unsupported') {
       const note = overlay.querySelector<HTMLElement>('.ov-note');
-      if (note !== null) note.textContent = statusText(mic.status);
+      if (note !== null) note.textContent = micFailureMessage();
+      startBtn.textContent = 'Try again 🔁';
       return;
     }
     overlay.classList.add('gone');
     phase = 'driving';
   });
-});
+}
+startBtn.addEventListener('click', tryStart);
 
 // --- frame loop -------------------------------------------------------------------
 

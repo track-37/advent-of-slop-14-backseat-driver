@@ -29,6 +29,8 @@ export class Mic {
   yell = false;
   /** Threshold mapped through mapLevel, so the meter can draw the tick. */
   thresholdPct = 0;
+  /** DOMException name of the last failure, for honest error messages. */
+  lastError: string | null = null;
 
   private ctx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
@@ -52,7 +54,8 @@ export class Mic {
           autoGainControl: false,
         },
       });
-    } catch {
+    } catch (err) {
+      this.lastError = err instanceof Error ? err.name : String(err);
       this.status = 'denied';
       return;
     }
