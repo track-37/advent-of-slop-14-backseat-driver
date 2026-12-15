@@ -17,13 +17,16 @@ interface SkyParams {
   azimuth: number;
 }
 
-const MIDDAY: SkyParams = {
-  turbidity: 4.2,
-  rayleigh: 1.1,
-  mieCoefficient: 0.004,
+// Low warm sun on the far side of the cars: horizontal panels (hood crown,
+// roof) mirror it straight back into a front 3/4 camera, which is what makes
+// the clearcoat streak unmistakable.
+const SKY: SkyParams = {
+  turbidity: 6.5,
+  rayleigh: 2.0,
+  mieCoefficient: 0.006,
   mieDirectionalG: 0.85,
-  elevation: 62,
-  azimuth: 152,
+  elevation: 14,
+  azimuth: 30,
 };
 
 function sunDirection(p: SkyParams): THREE.Vector3 {
@@ -66,6 +69,19 @@ function countTriangles(root: THREE.Object3D): number {
 }
 
 function main(): void {
+  // URL overrides so the showcase can be shot under more than one sun:
+  // ?el=<degrees>&az=<degrees>&sun=<intensity>&env=<intensity>
+  const q = new URLSearchParams(window.location.search);
+  const num = (k: string, d: number): number => {
+    const v = Number(q.get(k));
+    return Number.isFinite(v) && q.get(k) !== null ? v : d;
+  };
+
+  SKY.elevation = num('el', SKY.elevation);
+  SKY.azimuth = num('az', SKY.azimuth);
+  const sunIntensity = num('sun', 3.0);
+  const envIntensity = num('env', 0.3);
+
   const canvas = document.getElementById('c');
   if (canvas === null) throw new Error('demo: no canvas');
 
@@ -85,13 +101,13 @@ function main(): void {
 
   const sky = new Sky();
   sky.scale.setScalar(1200);
-  applySkyParams(sky, MIDDAY);
+  applySkyParams(sky, SKY);
   scene.add(sky);
 
   const envScene = new THREE.Scene();
   const envSky = new Sky();
   envSky.scale.setScalar(100);
-  applySkyParams(envSky, MIDDAY);
+  applySkyParams(envSky, SKY);
   envScene.add(envSky);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(envScene).texture;
@@ -99,10 +115,10 @@ function main(): void {
   // The Sky shader's absolute radiance is high; at intensity 1 the clearcoat
   // paint mirrors a white sky at grazing angles and every colour washes out.
   // (The game's scene.ts should set the same value when it integrates.)
-  scene.environmentIntensity = 0.35;
+  scene.environmentIntensity = envIntensity;
 
-  const sun = new THREE.DirectionalLight(0xfffaf0, 2.4);
-  const sunDir = sunDirection(MIDDAY);
+  const sun = new THREE.DirectionalLight(0xfff4e4, sunIntensity);
+  const sunDir = sunDirection(SKY);
   sun.position.copy(sunDir).multiplyScalar(140);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);

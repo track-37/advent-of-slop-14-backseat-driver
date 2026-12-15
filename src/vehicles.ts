@@ -111,46 +111,64 @@ function makeHubTexture(): THREE.CanvasTexture {
   const cx = s / 2;
   const cy = s / 2;
 
-  // Tyre fills the whole cap; the rim is drawn inside it, small enough that a
-  // proper sidewall shows.
-  g.fillStyle = '#141414';
+  // Outer edge of the tyre.
+  g.fillStyle = '#161616';
   g.fillRect(0, 0, s, s);
 
-  // Dark ring where the rim meets the tyre.
-  g.fillStyle = '#0c0c0c';
+  // Sidewall: a visible grey band with a lighter lettering-ish dash ring so
+  // the wheel does not read as a black gap against the arch.
+  g.fillStyle = '#4f4f4f';
   g.beginPath();
-  g.arc(cx, cy, 46, 0, Math.PI * 2);
+  g.arc(cx, cy, 52, 0, Math.PI * 2);
   g.fill();
+  g.strokeStyle = '#8f8f8f';
+  g.lineWidth = 2;
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    g.beginPath();
+    g.arc(cx, cy, 48, a, a + 0.28);
+    g.stroke();
+  }
 
-  const rim = g.createRadialGradient(cx - 8, cy - 8, 6, cx, cy, 42);
-  rim.addColorStop(0, '#9aa0a8');
-  rim.addColorStop(0.7, '#666c74');
-  rim.addColorStop(1, '#3f444b');
+  // Rim lip shadow, then the alloy face.
+  g.fillStyle = '#202020';
+  g.beginPath();
+  g.arc(cx, cy, 44, 0, Math.PI * 2);
+  g.fill();
+  const rim = g.createRadialGradient(cx - 8, cy - 8, 6, cx, cy, 40);
+  rim.addColorStop(0, '#a8aeb6');
+  rim.addColorStop(0.7, '#71777f');
+  rim.addColorStop(1, '#484d54');
   g.fillStyle = rim;
   g.beginPath();
-  g.arc(cx, cy, 42, 0, Math.PI * 2);
+  g.arc(cx, cy, 40, 0, Math.PI * 2);
   g.fill();
 
   // Five dark spokes so rotation is obvious.
   g.strokeStyle = '#191c20';
-  g.lineWidth = 10;
+  g.lineWidth = 9;
   g.lineCap = 'round';
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2 + 0.35;
     g.beginPath();
     g.moveTo(cx + Math.cos(a) * 11, cy + Math.sin(a) * 11);
-    g.lineTo(cx + Math.cos(a) * 38, cy + Math.sin(a) * 38);
+    g.lineTo(cx + Math.cos(a) * 36, cy + Math.sin(a) * 36);
     g.stroke();
   }
 
-  // Centre cap.
-  g.fillStyle = '#8d939b';
+  // Hub cap disc with a logo-ish centre.
+  g.fillStyle = '#b7bdc5';
   g.beginPath();
-  g.arc(cx, cy, 10, 0, Math.PI * 2);
+  g.arc(cx, cy, 11, 0, Math.PI * 2);
   g.fill();
+  g.strokeStyle = '#2b2f34';
+  g.lineWidth = 3;
+  g.beginPath();
+  g.arc(cx, cy, 6, 0, Math.PI * 2);
+  g.stroke();
   g.fillStyle = '#2b2f34';
   g.beginPath();
-  g.arc(cx, cy, 4, 0, Math.PI * 2);
+  g.arc(cx, cy, 2.5, 0, Math.PI * 2);
   g.fill();
 
   const tex = new THREE.CanvasTexture(c);
@@ -199,10 +217,13 @@ function makeTrailerSideTexture(): THREE.CanvasTexture {
   g.fillStyle = '#f4f4f0';
   g.fillRect(0, 0, w, h);
 
-  // Vertical ribbing.
-  g.fillStyle = '#d9d9d2';
-  for (let x = 16; x < w; x += 26) {
+  // Vertical ribbing: a shadow line plus a highlight line per rib so the
+  // corrugation reads even at traffic distance.
+  for (let x = 14; x < w; x += 24) {
+    g.fillStyle = '#a9a9a1';
     g.fillRect(x, 10, 3, h - 20);
+    g.fillStyle = '#ffffff';
+    g.fillRect(x + 3, 10, 2, h - 20);
   }
   // Top and bottom rails.
   g.fillStyle = '#c9c9c2';
@@ -494,14 +515,14 @@ const kindGeoCache = new Map<VehicleKind, KindGeo>();
 function sedanGeo(): KindGeo {
   // Three-box sedan: raked greenhouse, trunk lid, 4.75 m.
   const outline: Pt[] = [
-    [2.36, 0.29], // front bottom
-    [2.4, 0.52],
-    [2.36, 0.78], // headlight line
-    [2.14, 0.9], // hood front
-    [1.55, 0.955],
-    [1.08, 1.0], // cowl
+    [2.19, 0.29], // front bottom
+    [2.23, 0.52],
+    [2.19, 0.78], // headlight line
+    [1.97, 0.9], // hood front
+    [1.55, 1.0], // hood crown
+    [1.13, 1.0], // cowl
     [0.34, 1.435], // roof front
-    [-0.62, 1.45], // roof crown
+    [-0.62, 1.47], // roof crown
     [-1.02, 1.415], // roof rear
     [-1.42, 1.03], // rear glass base
     [-2.14, 0.985], // trunk lid
@@ -513,19 +534,19 @@ function sedanGeo(): KindGeo {
     { x: -1.39, r: 0.4 },
     { x: 1.39, r: 0.4 },
   ];
-  const band = glassBand([1.08, 1.0], [0.34, 1.435], [-1.02, 1.415], [-1.42, 1.03], 0.012, 0.05, 0.04);
+  const band = glassBand([1.13, 1.0], [0.34, 1.435], [-1.02, 1.415], [-1.42, 1.03], 0.012, 0.05, 0.055);
 
   const extras: THREE.Mesh[] = [];
   const m = sharedMats();
   // Bumpers, plates, mirrors, seams, handles, exhaust. Z positions sit just
   // proud of the drawn fascia at the detail's height (mid-section = profile).
-  extras.push(box(m.trim, 1.9, 0.2, 0.17, 0, 0.4, -2.325));
+  extras.push(box(m.trim, 1.9, 0.2, 0.17, 0, 0.4, -2.155));
   extras.push(box(m.trim, 1.9, 0.18, 0.15, 0, 0.42, 2.345));
   extras.push(box(m.plate, 0.32, 0.11, 0.02, 0, 0.6, 2.415));
-  extras.push(box(m.plate, 0.32, 0.11, 0.02, 0, 0.52, -2.415));
+  extras.push(box(m.plate, 0.32, 0.11, 0.02, 0, 0.52, -2.245));
   for (const s of [-1, 1]) {
-    extras.push(box(m.trim, 0.1, 0.024, 0.024, s * 0.955, 1.05, -1.02));
-    extras.push(box(m.trim, 0.05, 0.11, 0.15, s * 1.005, 1.07, -1.02));
+    extras.push(box(m.trim, 0.1, 0.024, 0.024, s * 0.955, 1.05, -1.07));
+    extras.push(box(m.trim, 0.05, 0.11, 0.15, s * 1.005, 1.07, -1.07));
     extras.push(box(m.trim, 0.01, 0.62, 0.012, s * 0.931, 0.67, -0.3));
     extras.push(box(m.trim, 0.01, 0.62, 0.012, s * 0.931, 0.67, 0.62));
     extras.push(box(m.trim, 0.015, 0.03, 0.13, s * 0.935, 0.78, -0.02));
@@ -534,20 +555,20 @@ function sedanGeo(): KindGeo {
   }
 
   const body = extrudeProfile(outline, arches, 1.86, 0.045);
-  taperGeometry(body, 1.0, 1.45, 0.1);
-  const glass = extrudeBand(band, 1.872);
-  taperGeometry(glass, 1.0, 1.45, 0.1);
+  taperGeometry(body, 1.0, 1.45, 0.08);
+  const glass = extrudeBand(band, 1.876);
+  taperGeometry(glass, 1.0, 1.45, 0.08);
 
   return {
     body,
     glass,
     wheels: [
-      { x: -0.78, z: 1.39, r: 0.33, w: 0.235 },
-      { x: 0.78, z: 1.39, r: 0.33, w: 0.235 },
-      { x: -0.78, z: -1.39, r: 0.33, w: 0.235 },
-      { x: 0.78, z: -1.39, r: 0.33, w: 0.235 },
+      { x: -0.82, z: 1.39, r: 0.33, w: 0.235 },
+      { x: 0.82, z: 1.39, r: 0.33, w: 0.235 },
+      { x: -0.82, z: -1.39, r: 0.33, w: 0.235 },
+      { x: 0.82, z: -1.39, r: 0.33, w: 0.235 },
     ],
-    length: 4.75,
+    length: 4.55,
     width: 1.86,
     height: 1.45,
     extras,
@@ -557,14 +578,14 @@ function sedanGeo(): KindGeo {
 function hatchbackGeo(): KindGeo {
   // Short-tail hatchback: roof runs back, steep hatch glass, 4.25 m.
   const outline: Pt[] = [
-    [2.12, 0.29], // front bottom
-    [2.16, 0.56],
-    [2.12, 0.82],
-    [1.92, 0.92], // hood front
-    [1.3, 0.985],
-    [0.95, 1.03], // cowl
+    [1.97, 0.29], // front bottom
+    [2.01, 0.56],
+    [1.97, 0.82],
+    [1.77, 0.92], // hood front
+    [1.3, 1.025], // hood crown
+    [1.0, 1.03], // cowl
     [0.3, 1.47], // roof front
-    [-0.75, 1.5], // roof mid
+    [-0.75, 1.52], // roof mid
     [-1.45, 1.475], // roof rear
     [-1.85, 1.05], // hatch glass base
     [-2.05, 0.98], // tail top
@@ -575,17 +596,17 @@ function hatchbackGeo(): KindGeo {
     { x: -1.31, r: 0.39 },
     { x: 1.31, r: 0.39 },
   ];
-  const band = glassBand([0.95, 1.03], [0.3, 1.47], [-1.45, 1.475], [-1.85, 1.05], 0.012, 0.05, 0.04);
+  const band = glassBand([1.0, 1.03], [0.3, 1.47], [-1.45, 1.475], [-1.85, 1.05], 0.012, 0.05, 0.055);
 
   const extras: THREE.Mesh[] = [];
   const m = sharedMats();
-  extras.push(box(m.trim, 1.86, 0.19, 0.16, 0, 0.4, -2.09));
+  extras.push(box(m.trim, 1.86, 0.19, 0.16, 0, 0.4, -1.94));
   extras.push(box(m.trim, 1.86, 0.17, 0.14, 0, 0.42, 2.06));
   extras.push(box(m.plate, 0.32, 0.11, 0.02, 0, 0.62, 2.13));
-  extras.push(box(m.plate, 0.32, 0.11, 0.02, 0, 0.5, -2.16));
+  extras.push(box(m.plate, 0.32, 0.11, 0.02, 0, 0.5, -2.01));
   for (const s of [-1, 1]) {
-    extras.push(box(m.trim, 0.1, 0.024, 0.024, s * 0.93, 1.07, -0.88));
-    extras.push(box(m.trim, 0.05, 0.11, 0.15, s * 0.98, 1.09, -0.88));
+    extras.push(box(m.trim, 0.1, 0.024, 0.024, s * 0.93, 1.07, -0.93));
+    extras.push(box(m.trim, 0.05, 0.11, 0.15, s * 0.98, 1.09, -0.93));
     extras.push(box(m.trim, 0.01, 0.6, 0.012, s * 0.911, 0.66, -0.28));
     extras.push(box(m.trim, 0.01, 0.6, 0.012, s * 0.911, 0.66, 0.55));
     extras.push(box(m.trim, 0.015, 0.03, 0.13, s * 0.915, 0.77, 0.0));
@@ -594,20 +615,20 @@ function hatchbackGeo(): KindGeo {
   }
 
   const body = extrudeProfile(outline, arches, 1.82, 0.045);
-  taperGeometry(body, 1.03, 1.5, 0.1);
-  const glass = extrudeBand(band, 1.832);
-  taperGeometry(glass, 1.03, 1.5, 0.1);
+  taperGeometry(body, 1.03, 1.5, 0.08);
+  const glass = extrudeBand(band, 1.836);
+  taperGeometry(glass, 1.03, 1.5, 0.08);
 
   return {
     body,
     glass,
     wheels: [
-      { x: -0.76, z: 1.31, r: 0.32, w: 0.23 },
-      { x: 0.76, z: 1.31, r: 0.32, w: 0.23 },
-      { x: -0.76, z: -1.31, r: 0.32, w: 0.23 },
-      { x: 0.76, z: -1.31, r: 0.32, w: 0.23 },
+      { x: -0.8, z: 1.31, r: 0.32, w: 0.23 },
+      { x: 0.8, z: 1.31, r: 0.32, w: 0.23 },
+      { x: -0.8, z: -1.31, r: 0.32, w: 0.23 },
+      { x: 0.8, z: -1.31, r: 0.32, w: 0.23 },
     ],
-    length: 4.25,
+    length: 4.1,
     width: 1.82,
     height: 1.5,
     extras,
@@ -666,10 +687,10 @@ function suvGeo(): KindGeo {
     body,
     glass,
     wheels: [
-      { x: -0.8, z: 1.425, r: 0.36, w: 0.25 },
-      { x: 0.8, z: 1.425, r: 0.36, w: 0.25 },
-      { x: -0.8, z: -1.425, r: 0.36, w: 0.25 },
-      { x: 0.8, z: -1.425, r: 0.36, w: 0.25 },
+      { x: -0.86, z: 1.425, r: 0.36, w: 0.25 },
+      { x: 0.86, z: 1.425, r: 0.36, w: 0.25 },
+      { x: -0.86, z: -1.425, r: 0.36, w: 0.25 },
+      { x: 0.86, z: -1.425, r: 0.36, w: 0.25 },
     ],
     length: 4.85,
     width: 1.95,
@@ -733,10 +754,10 @@ function vanGeo(): KindGeo {
     body,
     glass,
     wheels: [
-      { x: -0.82, z: 1.65, r: 0.36, w: 0.25 },
-      { x: 0.82, z: 1.65, r: 0.36, w: 0.25 },
-      { x: -0.82, z: -1.65, r: 0.36, w: 0.25 },
-      { x: 0.82, z: -1.65, r: 0.36, w: 0.25 },
+      { x: -0.885, z: 1.65, r: 0.36, w: 0.25 },
+      { x: 0.885, z: 1.65, r: 0.36, w: 0.25 },
+      { x: -0.885, z: -1.65, r: 0.36, w: 0.25 },
+      { x: 0.885, z: -1.65, r: 0.36, w: 0.25 },
     ],
     length: 5.4,
     width: 2.0,
@@ -863,7 +884,9 @@ function assembleCar(kind: VehicleKind, paint: number): VehicleRig {
 
   const paintMat = new THREE.MeshPhysicalMaterial({
     color: paint,
-    roughness: 0.38,
+    // Slight per-instance roughness jitter so panels are not perfectly
+    // uniform; the clearcoat still carries the sun streak.
+    roughness: 0.38 + (Math.random() - 0.5) * 0.1,
     metalness: 0,
     clearcoat: 1,
     clearcoatRoughness: 0.12,
@@ -891,11 +914,11 @@ function assembleCar(kind: VehicleKind, paint: number): VehicleRig {
 
   // Head lamps.
   if (isSedan) {
-    for (const s of [-1, 1]) root.add(box(lamps.head, 0.38, 0.09, 0.07, s * 0.6, 0.8, -2.35));
-    root.add(box(m.trim, 0.55, 0.1, 0.03, 0, 0.7, -2.375));
+    for (const s of [-1, 1]) root.add(box(lamps.head, 0.38, 0.09, 0.07, s * 0.6, 0.8, -2.18));
+    root.add(box(m.trim, 0.55, 0.1, 0.03, 0, 0.7, -2.205));
   } else if (isHatch) {
-    for (const s of [-1, 1]) root.add(box(lamps.head, 0.36, 0.1, 0.07, s * 0.58, 0.78, -2.11));
-    root.add(box(m.trim, 0.5, 0.1, 0.03, 0, 0.7, -2.14));
+    for (const s of [-1, 1]) root.add(box(lamps.head, 0.36, 0.1, 0.07, s * 0.58, 0.78, -1.96));
+    root.add(box(m.trim, 0.5, 0.1, 0.03, 0, 0.7, -1.99));
   } else if (isSuv) {
     for (const s of [-1, 1]) root.add(box(lamps.head, 0.4, 0.11, 0.07, s * 0.64, 0.86, -2.42));
     root.add(box(m.trim, 0.62, 0.12, 0.03, 0, 0.8, -2.44));
@@ -956,7 +979,9 @@ function buildTruck(paint: number): VehicleRig {
 
   const paintMat = new THREE.MeshPhysicalMaterial({
     color: paint,
-    roughness: 0.38,
+    // Slight per-instance roughness jitter so panels are not perfectly
+    // uniform; the clearcoat still carries the sun streak.
+    roughness: 0.38 + (Math.random() - 0.5) * 0.1,
     metalness: 0,
     clearcoat: 1,
     clearcoatRoughness: 0.12,
@@ -970,7 +995,7 @@ function buildTruck(paint: number): VehicleRig {
   const cabOutline: Pt[] = [
     [1.15, 1.02], // front bottom (hidden behind hood)
     [1.15, 1.8], // front face at cowl level
-    [0.95, 3.0], // roof front (windscreen rake)
+    [0.8, 3.0], // roof front (raked windscreen)
     [-0.2, 3.08], // roof mid
     [-1.08, 3.04], // roof rear
     [-1.18, 1.22], // rear bottom
@@ -1000,10 +1025,15 @@ function buildTruck(paint: number): VehicleRig {
     root.add(box(paintMat, 0.14, 0.3, 1.5, s * 1.06, 1.18, -5.7));
   }
 
+  // Sun visor over the raked windscreen.
+  const visor = box(paintMat, 2.3, 0.05, 0.34, 0, 3.0, -4.64);
+  visor.rotation.x = -0.3;
+  root.add(visor);
+
   // Cab glass band: windscreen + door glass, not a wrap-around slab.
   const cabBand: Pt[] = [
-    [1.16, 1.86],
-    [0.97, 2.92],
+    [1.17, 1.86],
+    [0.82, 2.92],
     [-1.02, 2.92],
     [-1.02, 1.86],
   ];
